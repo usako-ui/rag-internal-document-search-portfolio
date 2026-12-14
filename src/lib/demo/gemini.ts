@@ -1,5 +1,10 @@
 import { GoogleGenAI, Type } from '@google/genai';
 import { DEMO_DOCUMENTS, DEMO_DOCUMENT_NAMES } from '@/lib/demo/documents';
+import {
+  GeminiCallError,
+  callGeminiWithFallback,
+  fetchAvailableModels,
+} from '@/lib/gemini/gemini-model';
 import { NO_ANSWER_TEXT } from '@/lib/chat/constants';
 import type { ChatResponse, Citation } from '@/types/api';
 
@@ -21,8 +26,30 @@ import type { ChatResponse, Citation } from '@/types/api';
  * ログ出力・保存・サーバーへの送信をしてはならない。
  */
 
-/** デモで使うモデル（本番と揃える） */
-const DEMO_MODEL = 'gemini-2.5-flash';
+/**
+ * デモで使うモデルは固定しない。
+ * 新しいキーでは古いモデルが使えなくなるため、共通部品（`@/lib/gemini/gemini-model`）の
+ * 候補を上から試し、使えなければ次の候補へ回す。
+ */
+
+/**
+ * このキーで一覧に載っているモデル（画面を開いている間だけ覚える）。
+ * 一覧の取得は1往復増えるため、同じキーでは1回だけにする。
+ * キーはメモリにだけ置き、保存・送信はしない（再読み込みで消える）。
+ */
+let availableModelsCache: { apiKey: string; models: Promise<Set<string> | null> } | null = null;
+
+function getAvailableModels(apiKey: string): Promise<Set<string> | null> {
+  if (availableModelsCache?.apiKey !== apiKey) {
+    const models = fetchAvailableModels(apiKey).then((result) => {
+      // 取れなかった時は覚えない（一時的な失敗のことがあるため、次の質問で取り直す）
+      if (result === null && availableModelsCache?.models === models) availableModelsCache = null;
+      return result;
+    });
+    availableModelsCache = { apiKey, models };
+  }
+  return availableModelsCache.models;
+}
 
 /** 利用者へそのまま表示してよいメッセージを持つエラー */
 export class DemoChatError extends Error {
@@ -197,28 +224,47 @@ export async function askDemo(question: string, apiKey: string): Promise<ChatRes
     throw new DemoChatError('質問を入力してください。');
   }
 
-  const ai = new GoogleGenAI({ apiKey: apiKey.trim() });
+  const key = apiKey.trim();
+  // SDK の自動再試行は止める（再試行と候補の切り替えは共通部品が受け持つ）
+  const ai = new GoogleGenAI({ apiKey: key, httpOptions: { retryOptions: { attempts: 1 } } });
+  const contents = `# 社内文書\n${buildDocumentsContext()}\n\n# 質問\n${trimmed}`;
 
   let payload: DemoAnswerPayload;
 
   try {
-    const response = await ai.models.generateContent({
-      model: DEMO_MODEL,
-      contents: `# 社内文書\n${buildDocumentsContext()}\n\n# 質問\n${trimmed}`,
-      config: {
-        systemInstruction: SYSTEM_INSTRUCTION,
-        // 文書の記載をそのまま答えさせたいため、ゆらぎを最小にする
-        temperature: 0,
-        responseMimeType: 'application/json',
-        responseSchema: RESPONSE_SCHEMA,
-        // 抜粋からの抽出タスクであり長い思考は不要（待ち時間を短くする）
-        thinkingConfig: { thinkingBudget: 0 },
+    const { result } = await callGeminiWithFallback(
+      async (model, signal) => {
+        const response = await ai.models.generateContent({
+          model,
+          contents,
+          config: {
+            systemInstruction: SYSTEM_INSTRUCTION,
+            // 文書の記載をそのまま答えさせたいため、ゆらぎを最小にする
+            temperature: 0,
+            // モデルが切り替わっても答えの形が崩れないよう、形を指定する
+            responseMimeType: 'application/json',
+            responseSchema: RESPONSE_SCHEMA,
+            // thinkingConfig（thinkingBudget: 0）は付けない。
+            // 3.5-flash-lite などの新しいモデルが 400 で断るため（2026-12-14 確認）
+            abortSignal: signal,
+          },
+        });
+        // 応答が空・JSON で読めない時は、次の候補へ回す（別名の切り替わり先が形を崩すことがあるため）
+        try {
+          return parsePayload(response.text);
+        } catch {
+          throw new GeminiCallError('bad_response');
+        }
       },
-    });
+      { availableModels: await getAvailableModels(key) }
+    );
 
-    payload = parsePayload(response.text);
+    payload = result;
   } catch (error) {
     if (error instanceof DemoChatError) throw error;
+
+    // 共通部品が原因を分けた案内文を持っている（キー誤り・上限・混雑・モデル非対応・通信）
+    if (error instanceof GeminiCallError) throw new DemoChatError(error.userMessage);
 
     // 【重要】APIキーが混ざる可能性があるため、生のエラーはコンソールにも出さない
     throw new DemoChatError(toUserMessage(error));
