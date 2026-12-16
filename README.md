@@ -311,7 +311,7 @@ MVPで検証できたことを踏まえた拡張案です。費用・工数は�
 | 機能 | 内容 |
 |---|---|
 | ベクトル検索 | pgvector（HNSW・コサイン類似度）による近傍検索。類似度閾値0.62・上位5件 |
-| 回答生成 | `gemini-2.5-flash`。取得したチャンクのみを根拠とする構造化出力 |
+| 回答生成 | `gemini-2.5-flash`（ログイン後の本体）。取得したチャンクのみを根拠とする構造化出力。公開デモ（`/demo`）はモデルを固定せず、決めた候補を上から順に試す（使えない時は次の候補へ） |
 | 出典表示 | 文書名・ページ番号・参照箇所を表示。クリックで該当本文をモーダル表示 |
 | 該当なし応答 | 根拠が無い場合は定型文を返し、出典エリアを非表示にする |
 
@@ -350,7 +350,7 @@ MVPで検証できたことを踏まえた拡張案です。費用・工数は�
 | 言語 | TypeScript 5 | |
 | データベース | Supabase（PostgreSQL 17 + pgvector） | リージョン：ap-northeast-1（東京） |
 | 認証 | Supabase Auth | メール確認必須 |
-| 回答生成 | Gemini API（`gemini-2.5-flash`） | 検証段階のコスト都合で選定。本番採用は未確定 |
+| 回答生成 | Gemini API（`gemini-2.5-flash`） | 検証段階のコスト都合で選定。本番採用は未確定。公開デモは候補を順に試す（`src/lib/gemini/gemini-model.ts`） |
 | Embedding | Gemini API（`gemini-embedding-2`・768次元） | pgvectorのHNSW上限（2000次元）に収めるため768次元 |
 | PDF処理 | `pdf-parse` | |
 | スタイル | CSS Modules + CSSカスタムプロパティ | アイコンはLucide Iconsのみ |
