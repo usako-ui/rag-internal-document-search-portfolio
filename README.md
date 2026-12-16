@@ -616,8 +616,6 @@ SOC2は技術的対策だけでなく、組織体制・運用ルール・監査�
 | [docs/operations.md](docs/operations.md) | クライアント向け運用手順書 |
 | [docs/phase2-proposal.md](docs/phase2-proposal.md) | Phase 2提案資料 |
 | [docs/validation/rag-accuracy-report.md](docs/validation/rag-accuracy-report.md) | RAG精度検証レポート |
-| [requirements.md](requirements.md) | 要件定義書 |
-| [project-overview.md](project-overview.md) | プロジェクト概要 |
 | [NOTICE.md](NOTICE.md) | 同梱している第三者著作物とその利用条件 |
 
 ---
